@@ -157,6 +157,7 @@ function drawBoundingBoxesOnLargeCanvas(detections) {
     "train",
     "truck",
   ];
+  //
 
   detections.forEach((detection, idx) => {
     const bbox = detection.bbox;
@@ -535,9 +536,15 @@ signalingWebSocket.onmessage = async (event) => {
     // Verify post-setRemoteDescription
     try {
       const { scanBannedSdpTokens } = await import("./webrtcFunction.js");
-      const hits = scanBannedSdpTokens(peerConnection.remoteDescription?.sdp || "", options);
+      const hits = scanBannedSdpTokens(
+        peerConnection.remoteDescription?.sdp || "",
+        options
+      );
       if (hits.length > 0) {
-        console.warn("Banned SDP lines present after setRemoteDescription (offer side)", hits);
+        console.warn(
+          "Banned SDP lines present after setRemoteDescription (offer side)",
+          hits
+        );
       }
     } catch (_) {}
   } else if (type === "ice") {
@@ -667,9 +674,15 @@ async function startConnectionPure() {
   // Verify post-setLocalDescription SDP actually excludes banned lines
   try {
     const { scanBannedSdpTokens } = await import("./webrtcFunction.js");
-    const hits = scanBannedSdpTokens(peerConnection.localDescription?.sdp || "", options);
+    const hits = scanBannedSdpTokens(
+      peerConnection.localDescription?.sdp || "",
+      options
+    );
     if (hits.length > 0) {
-      console.warn("Banned SDP lines still present after setLocalDescription (offer side)", hits);
+      console.warn(
+        "Banned SDP lines still present after setLocalDescription (offer side)",
+        hits
+      );
     }
   } catch (_) {}
   signalingWebSocket.send(
