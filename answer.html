@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.webgpu.min.js"></script>
+    <!-- Old SkyWay SDK (PeerJS style) -->
+    <script src="https://cdn.webrtc.ecl.ntt.com/skyway-latest.js"></script>
+    <script type="module" src="./answer.js" defer></script>
+  <meta charset="utf-8">
+  <title>WebRTC Peer Connection Sample</title>
+  <style>
+    video {
+      width: 300px;
+      height: 200px;
+      background-color: black;
+      margin: 0 10px;
+    }
+  </style>
+</head>
+<body>
+  <h1>WebRTC Peer Connection Sample</h1>
+  <video id="local-video" autoplay playsinline></video>
+  <br>
+  <h2>Network Status</h2>
+  <table>
+    <tr>
+      <th>Signaling: <span id="signaling-status">Connecting...</span></th>
+    </tr>
+    <tr>
+      <th>STUN: <span id="stun-status">Waiting...</span></th>
+    </tr>
+    <tr>
+      <th>TURN: <span id="turn-status">Waiting...</span></th>
+    </tr>
+  </table>
+  <div style="margin:4px 0 10px 0;">
+    <input type="checkbox" id="use-stun-turn" checked />
+    <label for="use-stun-turn">Use STUN/TURN (unchecked = host only)</label>
+  </div>
+
+  <fieldset style="margin-top: 8px; padding: 8px; width: max-content">
+    <legend>GCC/Feedback Options (Answer)</legend>
+    <div>
+      <input type="checkbox" id="disable-tcc" checked/>
+      <label for="disable-tcc">Disable TCC: a=rtcp-fb:* transport-cc を削除</label>
+    </div>
+    <div>
+      <input type="checkbox" id="disable-twcc-extmap" checked/>
+      <label for="disable-twcc-extmap">Disable Transport-Wide-CC extmap を削除</label>
+    </div>
+    <div>
+      <input type="checkbox" id="disable-remb" checked/>
+      <label for="disable-remb">Disable REMB: a=rtcp-fb:* goog-remb を削除</label>
+    </div>
+    <div>
+      <input type="checkbox" id="disable-nack-pli-fir" />
+      <label for="disable-nack-pli-fir">Disable NACK / PLI / FIR</label>
+    </div>
+    <div>
+      <input type="checkbox" id="disable-rtcp-rsize" />
+      <label for="disable-rtcp-rsize">Disable RTCP Reduced-Size</label>
+    </div>
+  </fieldset>
+  <br>
+  <fieldset style="margin:8px 0; padding:8px; width:max-content;">
+    <legend>WebRTC Engine</legend>
+    <label><input type="radio" name="webrtc-engine" value="pure" checked> Pure WebRTC</label>
+    <label style="margin-left:12px;"><input type="radio" name="webrtc-engine" value="oldskyway"> Old SkyWay</label>
+    <label style="margin-left:12px;"><input type="radio" name="webrtc-engine" value="newskyway"> New SkyWay (stub)</label>
+    <div style="margin-top:6px;">
+      SkyWay API Key: <input type="text" id="skyway-old-api-key" value="e316eaa7-4c1c-468c-b23a-9ce51b074ab7" placeholder="Enter SkyWay API Key" style="width:280px;" />
+    </div>
+    <div style="margin-top:6px;">
+      Local Peer ID (optional): <input type="text" id="skyway-old-local-id" placeholder="auto or specify fixed id" style="width:220px;" />
+      <span style="margin-left:8px;">My ID: <span id="skyway-my-id">(waiting)</span></span>
+      <button id="skyway-answer-create-id" style="margin-left:8px;">Create Peer ID</button>
+      <button id="skyway-answer-destroy-id" style="margin-left:4px;">Destroy</button>
+    </div>
+    <small>Old SkyWayを使う場合、API Keyを入力し、IDをOffer側へ共有してください。</small>
+  </fieldset>
+
+  SelectDevice:<select id="camera-select" disabled> </select><br>
+  VideoHeight:<input type="number" id="video-height" max="4320" value="1280"><br>
+  VideoWidth:<input type="number" id="video-width" max="7680" value="1920"><br>
+  FrameRate:<input type="number" id="video-rate" min="1" max="60" value="30">Hz<br>
+  <button id="stream-capture">Get Capture</button><br>
+    </select><br>
+  
+  <h2>ONNX Inference Control</h2>
+  <input type="radio" id="inference-on" name="inference-control" value="on">
+  <label for="inference-on">推論オン</label>
+  <input type="radio" id="inference-off" name="inference-control" value="off" checked>
+  <label for="inference-off">推論オフ</label><br><br>
+  
+  <h2>Detection Canvas (1920x1080)</h2>
+  <canvas id="large-detection-canvas" width="1920" height="1080" style="border: 2px solid #333; max-width: 100%; height: auto;"></canvas>
+
+  <script type="module">
+    // Answer-side: Create a Peer ID without grabbing media.
+    // Later, when you click "Get Capture", answer.js will attach that stream
+    // and the adapter will reuse this Peer via window.__oldSkywayAnswerPeer.
+    function getSelectedEngine() {
+      const els = document.querySelectorAll('input[name="webrtc-engine"]');
+      for (const el of els) if (el.checked) return el.value;
+      return "pure";
+    }
+    const createBtn = document.getElementById('skyway-answer-create-id');
+    const destroyBtn = document.getElementById('skyway-answer-destroy-id');
+    const myIdSpan = document.getElementById('skyway-my-id');
+
+    if (createBtn) {
+      createBtn.addEventListener('click', () => {
+        if (getSelectedEngine() !== 'oldskyway') {
+          alert('Old SkyWayモードを選択してください。');
+          return;
+        }
+        if (window.__oldSkywayAnswerPeer) {
+          alert('Peerは作成済みです: ' + (window.__oldSkywayAnswerPeer.id || '(opening)'));
+          return;
+        }
+        const apiKeyEl = document.getElementById('skyway-old-api-key');
+        const localIdEl = document.getElementById('skyway-old-local-id');
+        const apiKey = apiKeyEl && apiKeyEl.value ? apiKeyEl.value.trim() : '';
+        const localId = localIdEl && localIdEl.value ? localIdEl.value.trim() : '';
+        if (!apiKey) {
+          alert('SkyWay API Keyを入力してください。');
+          return;
+        }
+        try {
+          // Create peer without touching media
+          const peer = localId ? new Peer(localId, { key: apiKey, debug: 2 }) : new Peer({ key: apiKey, debug: 2 });
+          window.__oldSkywayAnswerPeer = peer;
+          peer.once('open', (id) => { if (myIdSpan) myIdSpan.textContent = id; });
+          peer.on('error', (e) => { console.error('SkyWay peer error (answer):', e); alert('Peer error: ' + (e?.message || e)); });
+        } catch (e) {
+          console.error('Failed to create SkyWay peer (answer)', e);
+          alert('Peer作成に失敗: ' + (e?.message || e));
+        }
+      });
+    }
+    if (destroyBtn) {
+      destroyBtn.addEventListener('click', () => {
+        try { window.__oldSkywayAnswerPeer?.destroy?.(); } catch (_) {}
+        window.__oldSkywayAnswerPeer = null;
+        if (myIdSpan) myIdSpan.textContent = '(waiting)';
+      });
+    }
+  </script>
+</body>
+</html>
